@@ -1,2 +1,434 @@
-# EmailCampaign
-Anti Spam Email Campaign
+# Anti-Spam Mail Merge & Campaign Engine
+
+A robust, production-ready Python mail-merge script built for cold outreach, newsletter delivery, and anti-spam compliant email campaigns. It supports multi-provider SMTP routing, interactive password authentication, flexible regular-expression mail merging, dynamic attachments, and a comprehensive dry-run preview audit mode.
+
+---
+
+## Table of Contents
+
+* ⚡ [Quick Cheat Sheet](#-quick-cheat-sheet)
+* 📖 [Key Features](#key-features)
+* 📁 [Directory Layout & File Specs](#directory-structure--file-specs)
+* ⚙️ [Configuration Guide (`config.yaml`)](#configuration-guide-configyaml)
+* 🔐 [Password & Authentication Security](#password--authentication-security)
+* 🏷️ [CSV Mapping & Regular Expression Mail Merge](#csv-mapping--regular-expression-mail-merge)
+* 🔍 [Dry-Run Mode & Browser Previews](#dry-run-mode--browser-previews)
+* 🛡️ [Anti-Spam Delays & Campaign Logging](#anti-spam-delays--campaign-logging)
+* 🧹 [Bounce Cleanup Utilities (`list_bounces.py`)](#-bounce-cleanup-utilities-clean_bouncespy)
+* 🧹 [Bounce Cleanup Utilities (`list_bounces_using_imap.py`)](#-bounce-cleanup-utilities-clean_imap_bouncespy)
+* ❓ [Troubleshooting & FAQ](#troubleshooting--faq)
+
+
+---
+
+## ⚡ Quick Cheat Sheet
+
+> **Don't want to install Python?** Grab pre-built executables for Windows, macOS, or Linux from the [Releases page](../../releases) — each release zip bundles the `campaign`, `list_bounces`, and `list_bounces_using_imap` executables, all driven by a single shared `config_example.yaml`, together with this `README.md`. Just copy `config_example.yaml` to `config.yaml` in the same folder as the executables, edit it once, and run the executables in place of `python campaign.py` below.
+
+Follow these steps to set up and execute your first campaign within 3 minutes.
+
+1. **Install Prerequisites**
+   ```bash
+   pip install pyyaml
+
+```
+
+2. **Set Up Project Directory**
+Ensure your directory contains the following files:
+```text
+project_root/
+├── campaign.py             # Main campaign script
+├── config.yaml             # Engine configuration
+├── recipients.csv          # Lead list
+└── templates/
+    └── body.html           # HTML email template
+
+```
+
+
+3. **Configure Settings (`config.yaml`)**
+Set your sender info, active SMTP provider, and template paths:
+```yaml
+active_smtp_provider: "hostinger"
+active_sender_profile: "primary_alias"
+
+paths:
+  recipients_csv: "recipients.csv"
+  html_template: "templates/body.html"
+  log_file: "campaign_log.csv"
+
+```
+
+
+### 4. Common Execution Commands
+
+| Command | Execution Mode | Action |
+| :--- | :--- | :--- |
+| `python campaign.py --dry-run` | **Dry-Run Audit** | Safely audits contacts, checks attachments/tags, generates browser previews, and prompts interactively for range selection. |
+| `python campaign.py --dry-run --range 1-50` | **Targeted Dry-Run** | Runs dry-run audit specifically for eligible recipients **#1 through #50** without prompt interruption. |
+| `python campaign.py --live --range 1-50` | **Targeted Live Send** | Sends live emails exclusively to eligible recipients **#1 through #50**. |
+| `python campaign.py --live` | **Full Live Send** | Runs live send mode and prompts interactively whether to process all recipients or specify a range. |
+| `python campaign.py` | **Config Default** | Uses the default mode defined in `config.yaml` (`dry_run: true` or `false`) with interactive range prompts. |
+
+---
+
+### 5. Range Slicing & Deduplication Behavior
+
+* **1-Based Indexing:** Ranges use natural counting numbers (e.g., `--range 1-50` targets items 1 through 50).
+* **Smart Deduplication Order:** Slicing happens **after** filtering out contacts previously marked `SUCCESS` in `campaign_log.csv`. 
+  > *Example:* If 20 emails were previously sent from a 100-lead CSV, `--range 1-50` will safely process items 1 through 50 of the **80 remaining unsent leads**.
+
+---
+
+### 6. Launching Your Campaign
+
+**Step A: Run a targeted dry-run audit**
+```bash
+python campaign.py --dry-run --range 1-50
+```
+Generates preview_1.html and preview_2.html for local browser inspection.
+
+```bash
+python campaign.py --live --range 1-50
+```
+
+---
+
+
+## Key Features
+
+* **Flexible Regex Mail Merge:** Dynamically parses `{{ Tag_Name }}` placeholders in subjects and bodies, safely ignoring variable whitespace variations.
+* **Modular Dual-Stage Dry-Run Engine:** Decoupled simulation architecture that audits all target range contacts for missing attachments or unrendered tags, displays terminal preview cards for the first 3 contacts, and exports browser-ready `preview_1.html` / `preview_2.html` files.
+* **Granular Range Control:** Pass flexible batch flags like `--range 1-50` or `--range 45` or `--range 45-`, for range 1-40, only 45th or from 45th and onwards respectively, via CLI or set ranges interactively via terminal prompts for controlled domain warming and phased campaign rollout.
+* **BOM-Resilient CSV Parsing:** Utilizes native `UTF-8-SIG` encoding to cleanly strip Excel-generated Byte Order Marks (`\ufeff`) from headers, ensuring dynamic tags like `{{Title}}` or `{{FirstName}}` resolve reliably every time.
+* **Interactive Credential Security:** Supports saved YAML passwords, but seamlessly falls back to terminal prompts via Python's built-in `getpass` if fields are blank or authentication fails.
+* **Custom CSV Column Mapping:** Decouples hardcoded column names (`Email`, `CC`, `BCC`, `Attachment`), allowing you to map custom headers directly in YAML.
+* **Human-Emulated Anti-Spam Timing:** Implements randomized interval pauses between emails and batch-level sleep periods to minimize spam triggers.
+* **Automatic Resume & Deduplication:** Tracks delivery in `campaign_log.csv` to prevent duplicate emails when re-running after an interruption.
+
+---
+
+## Directory Structure & File Specs
+
+Your campaign workspace requires the following files:
+
+```text
+project_root/
+│── templates/
+│   └── body.html           # HTML Email Template (supports {{ placeholders }})
+│── attachments/             # File attachments folder (optional)
+│   └── proposal.pdf
+├── config.yaml             # Active settings and account configurations
+├── recipients.csv          # Lead file containing contact details
+├── campaign.py             # Main execution script
+├── campaign_log.csv        # Automatically generated send-history log
+├── preview_1.html          # Auto-generated dry-run preview (Recipient 1)
+└── preview_2.html          # Auto-generated dry-run preview (Recipient 2)
+
+```
+
+---
+
+## Configuration Guide (`config.yaml`)
+
+Below is a complete reference for your `config.yaml` file:
+
+```yaml
+# Toggle dry-run mode globally (overridden by --dry-run CLI flag)
+dry_run: false
+
+# Dynamic Selection Keys
+active_smtp_provider: "hostinger"
+active_sender_profile: "sales_alias"
+
+# Subject Line (supports dynamic tags)
+subject_template: "Quick question for {{ First_Name }} regarding {{ Company }}"
+
+# Custom CSV Column Mapping
+csv_columns:
+  email: "Email_Address"      # Primary recipient column
+  cc: "CC_List"               # Optional CC addresses (comma-separated)
+  bcc: "BCC_List"             # Optional BCC addresses (comma-separated)
+  attachment: "PDF_Path"      # Optional relative file attachment path
+
+# Local System Paths
+paths:
+  recipients_csv: "recipients.csv"
+  html_template: "templates/body.html"
+  log_file: "campaign_log.csv"
+
+# Anti-Spam Human-Emulation Timings
+timing:
+  interval_range: [15, 45]          # Random delay (seconds) between individual emails
+  batch_size: 50                     # Max emails sent before triggering a long sleep
+  pause_range_minutes: [10, 20]     # Random sleep duration (minutes) between batches
+
+# SMTP Server Definitions
+smtp_providers:
+  hostinger:
+    host: "smtp.hostinger.com"
+    port: 465
+    use_ssl: true
+    password: ""                    # Leave blank to prompt interactively at execution
+
+  gmail:
+    host: "smtp.gmail.com"
+    port: 587
+    use_ssl: false
+    password: "saved_app_password"  # Plaintext option (if credentials fail, prompts user)
+
+# Sender Identity Profiles
+sender_profiles:
+  sales_alias:
+    sender_name: "Jane Doe"
+    sender_email: "jane@company.com"     # Display/From address
+    auth_email: "account@company.com"     # Actual SMTP login user
+
+```
+
+---
+
+## Password & Authentication Security
+
+To avoid storing sensitive email passwords in plain text within `config.yaml`, the engine includes an interactive fallback system powered by `getpass`.
+
+```text
+               ┌───────────────────────────────┐
+               │ Does config.yaml have a pass? │
+               └──────────────┬────────────────┘
+                              │
+                    ┌─────────┴─────────┐
+                   YES                 NO
+                    │                   │
+         ┌──────────┴─────────┐         │
+         │ Attempt SMTP Login │         │
+         └──────────┬─────────┘         │
+                    │                   │
+            ┌───────┴───────┐           │
+         SUCCESS         FAILURE        │
+            │               │           │
+   ┌────────┴────────┐  ┌───┴───────────┴─────────────┐
+   │ Continue Engine │  │ Prompt interactively via    │
+   └─────────────────┘  │ getpass (hidden input text) │
+                        └─────────────────────────────┘
+
+```
+
+1. **Blank Passwords (`password: ""`):** If left blank in YAML, the script prompts for input at launch without echoing characters on screen.
+2. **Authentication Failures:** If a saved password in YAML is expired or wrong, the script catches `smtplib.SMTPAuthenticationError` and prompts for re-entry rather than crashing.
+
+---
+
+## CSV Mapping & Regular Expression Mail Merge
+
+### Variable Space-Insensitivity
+
+The template renderer uses regular expressions (`re.sub`) to match placeholders inside `{{ }}` tags regardless of internal spacing:
+
+| HTML Template Placeholder | CSV Header Name | Match Result |
+| --- | --- | --- |
+| `{{First_Name}}` | `First_Name` | ✅ Matches successfully |
+| `{{ First_Name }}` | `First_Name` | ✅ Matches successfully |
+| `{{   First_Name   }}` | `First_Name` | ✅ Matches successfully |
+
+### Dynamic Column Renaming
+
+If your input CSV uses non-standard column headers, map them in `config.yaml` without editing python source code:
+
+```yaml
+csv_columns:
+  email: "Work_Email"
+  cc: "Manager_Email"
+  bcc: "Compliance_BCC"
+  attachment: "Custom_File_Path"
+
+```
+
+---
+
+## Dry-Run Mode, CLI Flags & Previews
+
+Dry-run mode lets you test and verify campaign logic before connecting to SMTP servers.
+
+### 1. Executing Dry-Run Mode
+
+Pass the `--dry-run` or `--preview` CLI flags:
+
+```bash
+python campaign.py --dry-run
+
+```
+
+### 2. Live Campaign Mode (Email Dispatch)
+Pass the `--live` flag to override `dry_run: true` in `config.yaml` and initiate live email delivery:
+
+```bash
+python campaign.py --live
+```
+
+### Dry-Run Execution Pipeline
+
+1. **Queue Audit:** Checks all rows in `recipients.csv` for missing attachment files and unmapped template placeholders.
+2. **Terminal Summaries:** Displays metadata cards (Subject, To, CC, BCC, Attachments, Tag status) for the **first 3 contacts** to prevent terminal clutter.
+3. **HTML Browser Exports:** Saves the rendered HTML body of contact #1 to `preview_1.html` and contact #2 to `preview_2.html`. Open these directly in Chrome, Edge, or Safari to verify visual layout.
+
+```text
+======================================================================
+🔍 RUNNING IN DRY-RUN / PREVIEW MODE (No emails will be sent)
+======================================================================
+INFO: Loaded 500 contacts | Queue: 500 contacts
+INFO: 📄 Saved browser preview: preview_1.html for john@example.com
+INFO: 📄 Saved browser preview: preview_2.html for jane@example.com
+
+------------------------------------------------------------
+📧 PREVIEW [1/500] Target: john@example.com
+   Subject:    Quick question for John regarding Acme Corp
+   To:         john@example.com
+   CC Header:  manager@example.com
+   BCC Enc:    audit@company.com
+   Attachment: ✅ Found -> attachments/proposal.pdf
+   Template:   ✅ All placeholders replaced successfully
+
+======================================================================
+📊 DRY-RUN AUDIT SUMMARY FOR ALL RECIPIENTS:
+   Total Queue Audited:     500
+   Missing Attachments:     0
+   Unreplaced Tag Errors:   0
+======================================================================
+
+```
+
+---
+
+## Anti-Spam Delays & Campaign Logging
+
+### Human-Emulation Delays
+
+To maintain domain health and adhere to SMTP provider sending limits, configure randomized send intervals and batch delays:
+
+```yaml
+timing:
+  interval_range: [20, 60]          # Waits 20–60 seconds between individual sends
+  batch_size: 100                    # Sends up to 100 emails per batch
+  pause_range_minutes: [15, 30]     # Pauses 15–30 minutes before starting the next batch
+
+```
+
+### Logging & Campaign Resuming
+
+Every dispatch status is logged to `campaign_log.csv` with an accurate timestamp:
+
+```csv
+Timestamp,Email,Status,Error
+2026-08-15 10:15:32,john@example.com,SUCCESS,
+2026-08-15 10:16:12,jane@example.com,FAILED,SMTPDataError (550)
+
+```
+
+If a campaign is interrupted, running `python campaign.py --live` again parses `campaign_log.csv`, identifies contacts marked `SUCCESS`, and skips them automatically.
+
+---
+
+
+## 🧹 Local Folder (MBOX) Bounce Extractor (`list_bounces.py`)
+
+> **Don't want to install Python?** The same [Releases](../../releases) zip that bundles `campaign` also includes a `list_bounces` executable. It reads `local_folder.mbox_path` from the `config.yaml` sitting next to it — no source edits needed. Run the executable in place of `python list_bounces.py` below.
+
+To process bounce notifications locally without server logins, the engine includes a dedicated local MBOX parser (`clean_thunderbird_bounces.py`). It reads stored email files directly from any local mbox-format mailbox file — not tied to one mail client (e.g. Thunderbird's `Local Folders`, mutt, or any other app that stores/exports mail as mbox) — parses Non-Delivery Reports (NDRs), and exports failed recipient emails to a CSV report.
+
+### Key Capabilities
+
+* **Local MBOX Parsing:** Directly parses mbox-format mail files (e.g., `Campaign-undelivered`) using Python's native `mailbox` module—no external dependencies or server credentials needed. Works with the mbox output of any mail client, not just Thunderbird — but only the classic single-file mbox format. Maildir-style storage (one file per message) and proprietary formats (Outlook `.pst`/`.ost`, Apple Mail) are not supported and will fail with a clear error rather than silently misreading your mail.
+* **Domain Exclusion Filtering:** Checks all extracted emails against the `MY_DOMAINS` array to automatically skip your own sender addresses.
+* **Stack-Based Body Unwrapping:** Uses an iterative MIME parser to safely unpack deeply nested container parts and attached raw headers without stack overflow errors.
+* **Deduplication:** Merges output with any existing `bounced_emails.csv` to keep records unique.
+
+---
+
+### Utility Setup & Execution
+
+1. **Set your local MBOX file path in `config.yaml`** (see the `local_folder` section in `config_example.yaml`). This can point at any application's mbox file, not just Thunderbird's. Output file and domain exclusions come from the shared `paths.bounced_file` and `my_domains` keys used by the other utilities:
+
+   ```yaml
+   local_folder:
+     mbox_path: "C:\Users\samar\AppData\Roaming\Thunderbird\Profiles\nkpg6ks2.default-release\Mail\Local Folders\Campaign-undelivered"
+  ```
+
+2. **Run the script from your terminal:**
+  ```pythong
+    python list_bounces.py
+  ```
+
+### Extracted Bounce CSV Output Format
+
+Generated CSV files (bounced_emails.csv, bounced_google.csv, etc.) use the following structure:
+
+``` bash
+Timestamp,Email,Bounce_Type,Reason
+2026-08-15 14:22:10,bad-lead@client.com,MAILER-DAEMON (System NDR),550 Invalid Recipient (User Unknown)
+2026-08-15 14:23:45,blocked@domain.org,Postmaster / Mail System Failure,5.4.1 Recipient Address Rejected / Access Denied
+```
+
+---
+
+## 🧹 Bounce Cleanup Utilities (`list_bounces_using_imap.py`)
+
+> **Don't want to install Python?** The same [Releases](../../releases) zip that bundles `campaign` also includes a `list_bounces_using_imap` executable. It reads the `imap_accounts` section of the `config.yaml` sitting next to it — no separate setup needed. Run the executable in place of `python list_bounces_using_imap.py` below.
+
+To protect sender reputation, the engine includes a dedicated IMAP bounce extractor (`clean_imap_bounces.py`). It connects to your configured IMAP inboxes, scans Non-Delivery Reports (NDRs) from `MAILER-DAEMON` or `Postmaster`, extracts failed recipient addresses, and logs them into CSV reports.
+
+### Key Capabilities
+
+* **Multi-Inbox Scanning:** Sequentially logs into every account defined under `imap_accounts` in `config.yaml`.
+* **Domain Filtering:** Uses the `my_domains` filter setting to skip your own sender addresses and prevent false positives in your bounce reports.
+* **Flexible Output Routing:** Supports writing all bounces to a single global file (`paths.bounced_file`) or directing specific accounts to individual CSV files.
+* **Smart Deduplication:** Parses existing target CSVs on each run to prevent duplicate email entries.
+
+---
+
+### Utility Commands & Execution Modes
+
+| Command | Utility Target | Action / Output |
+| :--- | :--- | :--- |
+| `python clean_imap_bounces.py` | **Multi-Account Bounce Audit** | Scans all configured IMAP inboxes and extracts bounced leads into dedicated or global CSV reports. |
+| `python clean_imap_bounces.py` *(Account-Specific)* | **Isolated CSV Routing** | Outputs bounces to individual CSV files (e.g., `bounced_google.csv`) if `bounced_file` is defined per IMAP profile. |
+
+---
+
+### Configuration Example 
+
+Check the config_example.yaml for the details.
+
+---
+
+### Extracted Bounce CSV Output Format
+
+Generated CSV files (bounced_emails.csv, bounced_google.csv, etc.) use the following structure:
+
+``` bash
+Timestamp,Email,Bounce_Type,Reason
+2026-08-15 14:22:10,bad-lead@client.com,MAILER-DAEMON (System NDR),550 Invalid Recipient (User Unknown)
+2026-08-15 14:23:45,blocked@domain.org,Postmaster / Mail System Failure,5.4.1 Recipient Address Rejected / Access Denied
+```
+
+---
+
+## Troubleshooting & FAQ
+
+#### Q: How do I re-send an email to a recipient marked as `SUCCESS` in the log?
+
+> Delete or edit that recipient's entry in `campaign_log.csv` (or clear the entire CSV log file to restart from scratch).
+
+#### Q: Why are my template placeholders remaining unreplaced during dry-run?
+
+> Verify that the variable name inside `{{ Placeholder }}` matches your CSV column header **case-sensitively** (e.g., `{{ first_name }}` will not match a CSV header named `First_Name`).
+
+#### Q: How do I send an email with multiple file attachments?
+
+> Pass comma-separated paths in your attachment column or handle attachment collections within the Python `create_message()` builder.
+
+#### Q: Why am I getting an `SMTPAuthenticationError` with Gmail?
+
+> Modern Gmail sending requires an **App Password** rather than a standard Google Account password. Ensure 2-Factor Authentication (2FA) is turned on for your Google account, generate an App Password, and use that string when prompted.
+
+```
